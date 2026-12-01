@@ -168,7 +168,6 @@ export const sendMeetingWhatsAppNotification = async ({
         participant: participant.noHp,
       });
     }
-
   }
 
   return results;
@@ -284,7 +283,7 @@ export const sendMeetingRescheduleWhatsApp = async ({
         "🔄 *Jadwal Meeting Diubah - Planify*",
         `Halo *${user.nama || user.username}*,`,
         bodyText,
-        `📌 *${meeting.title}*`,
+        `📌 *${meeting.title}*${meeting.description ? `\n📝 ${meeting.description}` : ""}`,
         `🕒 *Jadwal Baru*\n${fmtDate(meeting.startTime)} - ${fmtDate(meeting.endTime)}`,
         `📍 *Ruangan Baru*\n${room?.nama || "-"}`,
         meetingLinkLines,

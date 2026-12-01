@@ -171,6 +171,7 @@ export const createMeeting = async (req, res) => {
     const targetUserIds = [
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
+      "6a20dcf650ad9c30e06b762c", // citra
     ];
     const ItUsers = await User.find({
       $or: [
@@ -236,7 +237,7 @@ export const createMeeting = async (req, res) => {
             return notifyUser(
               u._id,
               `[Meeting Invitation] ${populatedMeeting.title}`,
-              u.isParticipant 
+              u.isParticipant
                 ? `${organizer.nama || organizer.username} has invited you to a meeting.`
                 : `Notice: ${organizer.nama || organizer.username} has scheduled a meeting that requires your department's attention.`,
               { type: "meeting_invitation", meetingId: populatedMeeting._id },
@@ -594,6 +595,7 @@ export const rescheduleMeeting = async (req, res) => {
     const targetUserIds = [
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
+      "6a20dcf650ad9c30e06b762c", // citra
     ];
     const ItUsers = await User.find({
       $or: [
@@ -635,7 +637,7 @@ export const rescheduleMeeting = async (req, res) => {
             return notifyUser(
               u._id,
               `[Meeting Rescheduled] ${populatedMeeting.title}`,
-              u.isParticipant 
+              u.isParticipant
                 ? `The meeting ${populatedMeeting.title} has been rescheduled by ${rescheduler?.nama || rescheduler?.username || "Admin"}.`
                 : `Notice: The meeting ${populatedMeeting.title} related to your department has been rescheduled by ${rescheduler?.nama || rescheduler?.username || "Admin"}.`,
               { type: "meeting_rescheduled", meetingId: id },
@@ -722,6 +724,7 @@ export const cancelMeeting = async (req, res) => {
     const targetUserIds = [
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
+      "6a20dcf650ad9c30e06b762c", // citra
     ];
 
     const ItUsers = await User.find({
@@ -1289,7 +1292,9 @@ export const handleRSVP = async (req, res) => {
     }
 
     if (status === "decline" && req.method === "GET") {
-      const action = req.originalUrl.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      const action = req.originalUrl
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;");
       return res.status(200).send(`
         <!DOCTYPE html>
         <html lang="id">
@@ -1316,7 +1321,11 @@ export const handleRSVP = async (req, res) => {
     }
 
     const declineReason = String(req.body?.declineReason || "").trim();
-    if (status === "decline" && req.method === "POST" && (declineReason.length < 3 || declineReason.length > 500)) {
+    if (
+      status === "decline" &&
+      req.method === "POST" &&
+      (declineReason.length < 3 || declineReason.length > 500)
+    ) {
       return res.status(400).send(`
         <html lang="id"><body style="font-family:Arial,sans-serif;text-align:center;padding:60px;">
           <h2 style="color:#DC2626;">Alasan belum lengkap.</h2>
