@@ -172,6 +172,7 @@ export const createMeeting = async (req, res) => {
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
       "6a20dcf650ad9c30e06b762c", // citra
+      "6a13a462cfc48d00053fa300", //ikshan
     ];
     const ItUsers = await User.find({
       $or: [
@@ -596,6 +597,7 @@ export const rescheduleMeeting = async (req, res) => {
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
       "6a20dcf650ad9c30e06b762c", // citra
+      "6a13a462cfc48d00053fa300", //ikshan
     ];
     const ItUsers = await User.find({
       $or: [
@@ -725,6 +727,7 @@ export const cancelMeeting = async (req, res) => {
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
       "6a20dcf650ad9c30e06b762c", // citra
+      "6a13a462cfc48d00053fa300", //ikshan
     ];
 
     const ItUsers = await User.find({
