@@ -5,6 +5,8 @@ import fs from "fs";
 import path from "path";
 import { handleError } from "../utils/errorHandler.js";
 
+const ROLE_JOB_ORDER = ["admin", "technisi", "user"];
+
 export async function getUsers(req, res) {
   try {
     const {
@@ -16,10 +18,17 @@ export async function getUsers(req, res) {
       divisi,
       posisi,
       canAccess,
+      roleJobOrder,
     } = req.query;
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const filter = {};
+
+    if (roleJobOrder && roleJobOrder !== "all") {
+      const roleList = roleJobOrder.split(",").map((r) => r.trim());
+      filter.roleJobOrder =
+        roleList.length === 1 ? roleList[0] : { $in: roleList };
+    }
 
     if (isSystemAdmin && isSystemAdmin !== "all") {
       filter.isSystemAdmin = isSystemAdmin === "true";
@@ -138,6 +147,7 @@ export async function createUser(req, res) {
       posisi,
       isSystemAdmin,
       canAccess,
+      roleJobOrder,
     } = req.body;
 
     // Validasi required fields
@@ -146,13 +156,18 @@ export async function createUser(req, res) {
       !email ||
       !password ||
       !noHp ||
-      !posisi ||
       !Array.isArray(canAccess)
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Username, email, password, noHp, canAcces and posisi are required",
+        message: "Username, email, password, noHp, canAcces  are required",
+      });
+    }
+
+    if (roleJobOrder !== undefined && !ROLE_JOB_ORDER.includes(roleJobOrder)) {
+      return res.status(400).json({
+        success: false,
+        message: `roleJobOrder must be one of: ${ROLE_JOB_ORDER.join(", ")}`,
       });
     }
 
@@ -174,6 +189,7 @@ export async function createUser(req, res) {
       posisi,
       canAccess,
       isSystemAdmin: Boolean(isSystemAdmin),
+      ...(roleJobOrder !== undefined && { roleJobOrder }),
     });
 
     await user.save();
@@ -190,6 +206,7 @@ export async function createUser(req, res) {
       isSystemAdmin: user.isSystemAdmin,
       createdAt: user.createdAt,
       canAccess: user.canAccess,
+      roleJobOrder: user.roleJobOrder,
     };
 
     res.status(201).json({
@@ -236,7 +253,7 @@ export async function updateUser(req, res) {
     ];
 
     if (req.user.isSystemAdmin) {
-      allowedFields.push("isSystemAdmin");
+      allowedFields.push("isSystemAdmin", "roleJobOrder");
     }
 
     if (req.body.password && req.body.password.trim() !== "") {
@@ -247,6 +264,17 @@ export async function updateUser(req, res) {
         });
       }
       user.password = req.body.password;
+    }
+
+    if (
+      req.body.roleJobOrder !== undefined &&
+      req.user.isSystemAdmin &&
+      !ROLE_JOB_ORDER.includes(req.body.roleJobOrder)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `roleJobOrder must be one of: ${ROLE_JOB_ORDER.join(", ")}`,
+      });
     }
 
     allowedFields.forEach((field) => {
@@ -282,6 +310,7 @@ export async function updateUser(req, res) {
       photo: user.photo,
       updatedAt: user.updatedAt,
       canAccess: user.canAccess,
+      roleJobOrder: user.roleJobOrder,
     };
 
     res.status(200).json({

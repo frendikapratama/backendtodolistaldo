@@ -52,8 +52,13 @@ const userSchema = new mongoose.Schema(
     resetOTPExpire: Date,
     canAccess: {
       type: [String],
-      enum: ["planify", "ticketra"],
-      default: [],
+      enum: ["planify", "ticketra", "joborder"],
+      default: ["ticketra", "joborder"],
+    },
+    roleJobOrder: {
+      type: String,
+      enum: ["super_admin", "admin", "technisi", "user"],
+      default: "user",
     },
     lastLogin: {
       type: Date,
