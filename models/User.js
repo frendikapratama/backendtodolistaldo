@@ -53,7 +53,7 @@ const userSchema = new mongoose.Schema(
     canAccess: {
       type: [String],
       enum: ["planify", "ticketra", "joborder"],
-      default: ["ticketra", "joborder"],
+      default: [],
     },
     roleJobOrder: {
       type: String,
