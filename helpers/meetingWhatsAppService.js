@@ -124,8 +124,10 @@ export const sendMeetingWhatsAppNotification = async ({
   room,
   isReminder = false,
   reminderText = null,
+  participantNames: participantNamesOverride = null,
 }) => {
-  const participantNames = getParticipantNames(participants);
+  const participantNames =
+    participantNamesOverride ?? getParticipantNames(participants);
   const validParticipants = participants.filter((p) => p.noHp && p.email);
 
   if (validParticipants.length === 0) {

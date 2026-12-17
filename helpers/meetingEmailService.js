@@ -487,11 +487,13 @@ export const sendMeetingInvitation = async ({
   room,
   isReminder = false,
   reminderText = null,
+  participantNames: participantNamesOverride = null,
 }) => {
   const senderEmail = process.env.EMAIL_USER;
 
   const totalParticipants = participants.filter((p) => p.isParticipant).length;
-  const participantNames = getParticipantNames(participants);
+  const participantNames =
+    participantNamesOverride ?? getParticipantNames(participants);
 
   const safeTitle = meeting.title.replace(/\s+/g, "-").replace(/[^\w-]/g, "");
 

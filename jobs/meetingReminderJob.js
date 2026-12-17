@@ -67,15 +67,12 @@ export const startMeetingReminderJob = () => {
           .populate("userId", "nama username email noHp")
           .lean();
 
-        // Peserta internal (User), selain organizer jika organizer sudah
-        // didaftarkan sebagai participant — hindari duplikasi
         const participantUsers = participants
           .filter((p) => !p.isExternal)
           .map((p) => p.userId)
           .filter(Boolean)
           .filter((u) => u._id?.toString() !== organizerIdStr);
 
-        // Peserta eksternal (bukan dari collection User)
         const externalParticipantUsers = participants
           .filter((p) => p.isExternal)
           .map((p) => ({
@@ -86,31 +83,31 @@ export const startMeetingReminderJob = () => {
             noHp: p.externalNoHp,
           }));
 
-        // Ambil user dari targetDivisions & targetUserIds yang bukan participant
-        // dan bukan organizer
-        const targetDivisions = [/^it$/i];
+        const participantNames = [
+          ...participantUsers,
+          ...externalParticipantUsers,
+        ]
+          .map((u) => u.nama || u.username)
+          .filter(Boolean);
+
         const targetUserIds = [
           "6a20de5c50ad9c30e06b9641", // hadi
           "6a1f97c04cf5cd6b3c82a2f4", // mia
+          "6a20dcf650ad9c30e06b762c", // citra
+          "6a13a462cfc48d00053fa300", // ikshan
         ];
 
         const allExcludedIds = [
           ...participantUsers.map((u) => u._id),
-          // Juga exclude organizer agar tidak masuk ke grup "non-participant"
           ...(organizerIdStr ? [organizerIdStr] : []),
         ];
 
         const targetUsers = await User.find({
-          $or: [
-            { divisi: { $in: targetDivisions } },
-            { _id: { $in: targetUserIds } },
-          ],
-          _id: { $nin: allExcludedIds },
+          _id: { $in: targetUserIds, $nin: allExcludedIds },
         })
           .select("nama username email noHp")
           .lean();
 
-        // ── Kirim notif khusus ke ORGANIZER
         if (organizer?.email || organizer?.noHp) {
           const organizerPayload = {
             participants: [
@@ -125,6 +122,7 @@ export const startMeetingReminderJob = () => {
             room: meeting.roomId,
             isReminder: true,
             reminderText: ORGANIZER_REMINDER_TEXT,
+            participantNames,
           };
 
           const organizerWaPayload = {
@@ -141,6 +139,7 @@ export const startMeetingReminderJob = () => {
             room: meeting.roomId,
             isReminder: true,
             reminderText: ORGANIZER_REMINDER_TEXT,
+            participantNames,
           };
 
           await Promise.allSettled([
