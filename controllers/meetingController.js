@@ -167,7 +167,6 @@ export const createMeeting = async (req, res) => {
       }));
 
     // ─── Tambahkan HRD, GA, IT sebagai penerima notifikasi
-    const targetDivisions = [/^it$/i];
     const targetUserIds = [
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
@@ -175,11 +174,7 @@ export const createMeeting = async (req, res) => {
       "6a13a462cfc48d00053fa300", //ikshan
     ];
     const ItUsers = await User.find({
-      $or: [
-        { divisi: { $in: targetDivisions } },
-        { _id: { $in: targetUserIds } },
-      ],
-      _id: { $nin: participantIds },
+      _id: { $in: targetUserIds, $nin: participantIds },
     })
       .select("nama username email noHp")
       .lean();
@@ -401,8 +396,6 @@ export const updateMeeting = async (req, res) => {
         excludeMeetingId: meeting._id, // exclude meeting ini sendiri dari pengecekan
       });
 
-      // Kirim balik ke frontend supaya konsisten dengan flow checkAvailability,
-      // tapi tidak memblokir update — hanya informasi
       req.meetingParticipantConflicts = participantConflicts;
     }
 
@@ -592,7 +585,6 @@ export const rescheduleMeeting = async (req, res) => {
         noHp: p.externalNoHp,
       }));
 
-    const targetDivisions = [/^it$/i];
     const targetUserIds = [
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
@@ -600,11 +592,7 @@ export const rescheduleMeeting = async (req, res) => {
       "6a13a462cfc48d00053fa300", //ikshan
     ];
     const ItUsers = await User.find({
-      $or: [
-        { divisi: { $in: targetDivisions } },
-        { _id: { $in: targetUserIds } },
-      ],
-      _id: { $nin: participantUsers.map((u) => u._id) },
+      _id: { $in: targetUserIds, $nin: participantIds },
     })
       .select("nama username email noHp")
       .lean();
@@ -722,7 +710,6 @@ export const cancelMeeting = async (req, res) => {
       }));
 
     // Ambil IT selain participant
-    const targetDivisions = [/^it$/i];
     const targetUserIds = [
       "6a20de5c50ad9c30e06b9641", // hadi
       "6a1f97c04cf5cd6b3c82a2f4", // mia
@@ -731,11 +718,7 @@ export const cancelMeeting = async (req, res) => {
     ];
 
     const ItUsers = await User.find({
-      $or: [
-        { divisi: { $in: targetDivisions } },
-        { _id: { $in: targetUserIds } },
-      ],
-      _id: { $nin: participantUsers.map((u) => u._id) },
+      _id: { $in: targetUserIds, $nin: participantUsers.map((u) => u._id) },
     })
       .select("nama username email noHp")
       .lean();

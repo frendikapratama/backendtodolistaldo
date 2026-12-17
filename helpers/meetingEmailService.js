@@ -65,6 +65,25 @@ const fmtSnackRequest = (snackRequest = []) => {
   return snackRequest.map((s) => snackLabels[s] || s).join(", ");
 };
 
+const getParticipantNames = (list = []) =>
+  list
+    .filter((p) => p.isParticipant)
+    .map((p) => p.nama || p.username)
+    .filter(Boolean);
+
+const buildParticipantsHTML = (names = []) =>
+  names.length === 0
+    ? ""
+    : `
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
+  <tr>
+    <td style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:16px;vertical-align:top;">
+      <p style="margin:0 0 8px 0;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#94A3B8;font-weight:700;">Daftar Partisipan (${names.length})</p>
+      <p style="margin:0;font-size:14px;font-weight:600;color:#1E293B;line-height:1.7;">${names.join(", ")}</p>
+    </td>
+  </tr>
+</table>`;
+
 // ─── ICS Generator
 
 const generateICS = ({
@@ -77,7 +96,7 @@ const generateICS = ({
   senderEmail,
   meetingId,
   participants = [],
-  meetingLink, // Tambahkan parameter ini
+  meetingLink,
 }) => {
   const sanitizeCN = (name) => {
     const cleaned = (name || "").replace(/"/g, "'").trim();
@@ -91,7 +110,6 @@ const generateICS = ({
       `ATTENDEE;CUTYPE=INDIVIDUAL;CN=${sanitizeCN(p.nama || p.username)};RSVP=TRUE;PARTSTAT=NEEDS-ACTION;ROLE=REQ-PARTICIPANT:mailto:${p.email}`,
   );
 
-  // Tambahkan meeting link ke description jika ada
   let fullDescription = description || "";
   if (meetingLink) {
     fullDescription += fullDescription
@@ -133,7 +151,7 @@ const generateICS = ({
     `DTSTART;TZID=Asia/Jakarta:${fmtLocal(startTime)}`,
     `DTEND;TZID=Asia/Jakarta:${fmtLocal(endTime)}`,
     `SUMMARY:${escapeICS(title)}`,
-    `DESCRIPTION:${escapeICS(fullDescription)}`, // Description dengan link
+    `DESCRIPTION:${escapeICS(fullDescription)}`,
     `LOCATION:${escapeICS(location)}`,
     `ORGANIZER;CN=${sanitizeCN(organizerName)}:mailto:${senderEmail}`,
     ...attendeeLines,
@@ -252,6 +270,7 @@ const buildPlainText = ({
   isParticipant,
   isReminder = false,
   reminderText,
+  participantNames = [],
 }) => {
   // Tambahkan meetingLink jika ada
   const meetingLinkText = meeting.meetingLink
@@ -277,7 +296,10 @@ const buildPlainText = ({
     `Waktu: ${fmtDate(meeting.startTime)} – ${fmtDate(meeting.endTime)}`,
     `Durasi: ${duration(meeting.startTime, meeting.endTime)}`,
     `Ruangan: ${room?.nama || "—"}`,
-    ...meetingLinkText, // Tambahkan link meeting di sini
+    participantNames.length
+      ? `Partisipan (${participantNames.length}): ${participantNames.join(", ")}`
+      : null,
+    ...meetingLinkText,
     snackText ? `Snack Request: ${snackText}` : null,
     meeting.description ? `Detail: ${meeting.description}` : null,
     "",
@@ -301,6 +323,7 @@ const buildHTML = ({
   isParticipant,
   isReminder = false,
   reminderText,
+  participantNames = [],
 }) => {
   // Tambahkan meetingLink jika ada
   const meetingLinkHTML = meeting.meetingLink
@@ -419,6 +442,8 @@ const buildHTML = ({
             </tr>
           </table>
 
+          ${buildParticipantsHTML(participantNames)}
+
           ${isParticipant ? buildRSVPButtons(meeting._id, participantEmail) : ""}
 
           <table width="100%" cellpadding="0" cellspacing="0">
@@ -465,8 +490,8 @@ export const sendMeetingInvitation = async ({
 }) => {
   const senderEmail = process.env.EMAIL_USER;
 
-  // BARU: hanya hitung peserta asli (isParticipant true), bukan seluruh penerima notifikasi (termasuk FYI/IT)
   const totalParticipants = participants.filter((p) => p.isParticipant).length;
+  const participantNames = getParticipantNames(participants);
 
   const safeTitle = meeting.title.replace(/\s+/g, "-").replace(/[^\w-]/g, "");
 
@@ -482,7 +507,7 @@ export const sendMeetingInvitation = async ({
         senderEmail,
         meetingId: meeting._id,
         participants: [{ email, nama }],
-        meetingLink: meeting.meetingLink, // Kirim meetingLink
+        meetingLink: meeting.meetingLink,
       });
 
       const htmlContent = buildHTML({
@@ -495,6 +520,7 @@ export const sendMeetingInvitation = async ({
         isParticipant,
         isReminder,
         reminderText,
+        participantNames,
       });
 
       return transporter.sendMail({
@@ -516,6 +542,7 @@ export const sendMeetingInvitation = async ({
           isParticipant,
           isReminder,
           reminderText,
+          participantNames,
         }),
         html: htmlContent,
         icalEvent: {
@@ -545,6 +572,7 @@ export const sendMeetingCancellationEmail = async ({
   canceller,
   cancelledReason,
 }) => {
+  const participantNames = getParticipantNames(users);
   const results = await Promise.allSettled(
     users.map(({ email, nama, username, isParticipant }) => {
       const recipientName = nama || username;
@@ -583,6 +611,7 @@ export const sendMeetingCancellationEmail = async ({
                 </td>
               </tr>
             </table>
+               ${buildParticipantsHTML(participantNames)}
           </td>
         </tr>
         <tr>
@@ -628,6 +657,7 @@ export const sendMeetingRescheduleEmail = async ({
   oldData,
 }) => {
   const senderEmail = process.env.EMAIL_USER;
+  const participantNames = getParticipantNames(users);
 
   const results = await Promise.allSettled(
     users.map(({ email, nama, username, isParticipant }) => {
@@ -733,6 +763,7 @@ export const sendMeetingRescheduleEmail = async ({
 
             ${meetingLinkHTML} <!-- Tambahkan link meeting di sini -->
             ${snackHTML} <!-- Snack request untuk non-participant -->
+               ${buildParticipantsHTML(participantNames)}
 
           </td>
         </tr>

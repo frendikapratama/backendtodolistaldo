@@ -22,6 +22,17 @@ const fmtSnackRequest = (snackRequest = []) => {
   return snackRequest.map((s) => snackLabels[s] || s).join(", ");
 };
 
+const getParticipantNames = (list = []) =>
+  list
+    .filter((p) => p.isParticipant)
+    .map((p) => p.nama || p.username)
+    .filter(Boolean);
+
+const fmtParticipantLines = (names = []) =>
+  names.length === 0
+    ? null
+    : `👥 *Partisipan (${names.length})*\n${names.map((n) => `• ${n}`).join("\n")}`;
+
 const getPublicBaseUrl = () => {
   const rawBase = process.env.VITE_API_URL || "https://planify.itvault.cloud";
   return String(rawBase).trim().replace(/\/+$/, "");
@@ -36,6 +47,7 @@ const buildMeetingMessage = ({
   isParticipant,
   isReminder = false,
   reminderText,
+  participantNames = [],
 }) => {
   const base = getPublicBaseUrl();
   const baseApiUrl = `${base}/api`;
@@ -95,6 +107,7 @@ const buildMeetingMessage = ({
     `🕒 *Mulai*\n${fmtDate(meeting.startTime)}`,
     `🕒 *Selesai*\n${fmtDate(meeting.endTime)}`,
     `📍 *Ruangan*\n${room?.nama || "-"}`,
+    fmtParticipantLines(participantNames),
     meetingLinkLines,
     snackLines,
     // ...rsvpLines,
@@ -112,6 +125,7 @@ export const sendMeetingWhatsAppNotification = async ({
   isReminder = false,
   reminderText = null,
 }) => {
+  const participantNames = getParticipantNames(participants);
   const validParticipants = participants.filter((p) => p.noHp && p.email);
 
   if (validParticipants.length === 0) {
@@ -134,6 +148,7 @@ export const sendMeetingWhatsAppNotification = async ({
         isParticipant: participant.isParticipant,
         isReminder,
         reminderText,
+        participantNames,
       });
 
       console.log(
@@ -179,6 +194,8 @@ export const sendMeetingCancellationWhatsApp = async ({
   canceller,
   cancelledReason,
 }) => {
+  js;
+  const participantNames = getParticipantNames(users);
   const validUsers = users.filter((p) => p.noHp);
 
   if (validUsers.length === 0) {
@@ -207,6 +224,7 @@ export const sendMeetingCancellationWhatsApp = async ({
         `📌 *${meeting.title}*`,
         `🕒 *Jadwal*\n${fmtDate(meeting.startTime)} - ${fmtDate(meeting.endTime)}`,
         `📍 *Ruangan*\n${meeting.roomId?.nama || "-"}`,
+        fmtParticipantLines(participantNames),
         meetingLinkLines,
         `📝 *Alasan Pembatalan*\n${cancelledReason || "-"}`,
         "Terima kasih.\n\n— *Planify*",
@@ -258,6 +276,7 @@ export const sendMeetingRescheduleWhatsApp = async ({
   rescheduler,
   oldData,
 }) => {
+  const participantNames = getParticipantNames(users);
   const validUsers = users.filter((p) => p.noHp);
 
   if (validUsers.length === 0) {
@@ -286,6 +305,7 @@ export const sendMeetingRescheduleWhatsApp = async ({
         `📌 *${meeting.title}*${meeting.description ? `\n📝 ${meeting.description}` : ""}`,
         `🕒 *Jadwal Baru*\n${fmtDate(meeting.startTime)} - ${fmtDate(meeting.endTime)}`,
         `📍 *Ruangan Baru*\n${room?.nama || "-"}`,
+        fmtParticipantLines(participantNames),
         meetingLinkLines,
         "Terima kasih.\n\n— *Planify*",
       ]
