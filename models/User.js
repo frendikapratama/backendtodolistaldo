@@ -57,7 +57,7 @@ const userSchema = new mongoose.Schema(
     },
     roleJobOrder: {
       type: String,
-      enum: ["super_admin", "admin", "technisi", "user"],
+      enum: ["super_admin", "admin", "technisi", "user", "atasan"],
       default: "user",
     },
     lastLogin: {
