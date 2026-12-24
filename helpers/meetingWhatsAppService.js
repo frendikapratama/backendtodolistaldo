@@ -45,6 +45,7 @@ const buildMeetingMessage = ({
   organizer,
   participantEmail,
   isParticipant,
+  isOrganizer = false,
   isReminder = false,
   reminderText,
   participantNames = [],
@@ -82,20 +83,25 @@ const buildMeetingMessage = ({
   const reminderLine =
     isReminder && reminderText ? `⏰ *Pengingat*\n${reminderText}` : null;
 
-  const snackText = !isParticipant
-    ? fmtSnackRequest(meeting.snackRequest)
-    : null;
+  const snackText =
+    !isParticipant || isOrganizer
+      ? fmtSnackRequest(meeting.snackRequest)
+      : null;
   const snackLines = snackText ? `🍿 *Snack Request*\n${snackText}` : null;
   const meetingLinkLines = meeting.meetingLink
     ? `🔗 *Link Meeting*\n${meeting.meetingLink}`
     : null;
 
-  const header = isReminder
-    ? "🗓️ *Pengingat Meeting - Planify*"
-    : "🗓️ *Undangan Meeting - Planify*";
-  const bodyText = isParticipant
-    ? `Anda diundang oleh *${organizer.nama || organizer.username}* untuk menghadiri meeting berikut.`
-    : `Pemberitahuan: *${organizer.nama || organizer.username}* telah menjadwalkan meeting yang membutuhkan dukungan departemen Anda.`;
+  const header = isOrganizer
+    ? "🗓️ *Meeting Dijadwalkan - Planify*"
+    : isReminder
+      ? "🗓️ *Pengingat Meeting - Planify*"
+      : "🗓️ *Undangan Meeting - Planify*";
+  const bodyText = isOrganizer
+    ? "Anda telah menjadwalkan meeting berikut."
+    : isParticipant
+      ? `Anda diundang oleh *${organizer.nama || organizer.username}* untuk menghadiri meeting berikut.`
+      : `Pemberitahuan: *${organizer.nama || organizer.username}* telah menjadwalkan meeting yang membutuhkan dukungan departemen Anda.`;
 
   // Gabungkan antar-blok paragraf menggunakan ganda \n\n agar ada spasi antar baris
   return [
@@ -148,6 +154,7 @@ export const sendMeetingWhatsAppNotification = async ({
         organizer,
         participantEmail: participant.email,
         isParticipant: participant.isParticipant,
+        isOrganizer: participant.isOrganizer,
         isReminder,
         reminderText,
         participantNames,
@@ -196,7 +203,6 @@ export const sendMeetingCancellationWhatsApp = async ({
   canceller,
   cancelledReason,
 }) => {
-  js;
   const participantNames = getParticipantNames(users);
   const validUsers = users.filter((p) => p.noHp);
 
@@ -215,9 +221,11 @@ export const sendMeetingCancellationWhatsApp = async ({
         ? `🔗 *Link Meeting*\n${meeting.meetingLink}`
         : null;
 
-      const bodyText = user.isParticipant
-        ? `Meeting berikut telah dibatalkan oleh *${canceller?.nama || canceller?.username || "Admin"}*.`
-        : `Pemberitahuan: Meeting yang membutuhkan dukungan departemen Anda berikut telah dibatalkan oleh *${canceller?.nama || canceller?.username || "Admin"}*.`;
+      const bodyText = user.isOrganizer
+        ? `Meeting berikut yang Anda selenggarakan telah dibatalkan oleh *${canceller?.nama || canceller?.username || "Admin"}*.`
+        : user.isParticipant
+          ? `Meeting berikut telah dibatalkan oleh *${canceller?.nama || canceller?.username || "Admin"}*.`
+          : `Pemberitahuan: Meeting yang membutuhkan dukungan departemen Anda berikut telah dibatalkan oleh *${canceller?.nama || canceller?.username || "Admin"}*.`;
 
       const message = [
         "🚫 *Meeting Dibatalkan - Planify*",
@@ -271,6 +279,95 @@ export const sendMeetingCancellationWhatsApp = async ({
   return results;
 };
 
+export const sendMeetingUpdatedWhatsApp = async ({
+  users,
+  meeting,
+  room,
+  organizer,
+}) => {
+  const participantNames = getParticipantNames(users);
+  const validUsers = users.filter((p) => p.noHp);
+
+  if (validUsers.length === 0) {
+    console.log("Tidak ada user valid untuk notifikasi update WA");
+    return [];
+  }
+
+  const results = [];
+
+  for (let i = 0; i < validUsers.length; i++) {
+    const user = validUsers[i];
+
+    try {
+      const meetingLinkLines = meeting.meetingLink
+        ? `🔗 *Link Meeting*\n${meeting.meetingLink}`
+        : null;
+
+      const snackText =
+        !user.isParticipant || user.isOrganizer
+          ? fmtSnackRequest(meeting.snackRequest)
+          : null;
+      const snackLines = snackText ? `🍿 *Snack Request*\n${snackText}` : null;
+
+      const bodyText = user.isOrganizer
+        ? `Detail meeting yang Anda selenggarakan berikut telah diperbarui oleh *${organizer?.nama || organizer?.username || "Admin"}*.`
+        : user.isParticipant
+          ? `Detail meeting berikut telah diperbarui oleh *${organizer?.nama || organizer?.username || "Admin"}*.`
+          : `Pemberitahuan: Detail meeting yang membutuhkan dukungan departemen Anda berikut telah diperbarui oleh *${organizer?.nama || organizer?.username || "Admin"}*.`;
+
+      const message = [
+        "📝 *Meeting Diperbarui - Planify*",
+        `Halo *${user.nama || user.username}*,`,
+        bodyText,
+        `📌 *${meeting.title}*${meeting.description ? `\n📝 ${meeting.description}` : ""}`,
+        `🕒 *Mulai*\n${fmtDate(meeting.startTime)}`,
+        `🕒 *Selesai*\n${fmtDate(meeting.endTime)}`,
+        `📍 *Ruangan*\n${room?.nama || "-"}`,
+        fmtParticipantLines(participantNames),
+        meetingLinkLines,
+        snackLines,
+        "Terima kasih.\n\n— *Planify*",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      console.log(
+        `📤 Mengirim WA update ke ${user.noHp} (${i + 1}/${validUsers.length})`,
+      );
+
+      const result = await sendWhatsAppMessage(user.noHp, message);
+
+      if (result?.success === false) {
+        console.error(
+          `✗ WA Update gagal → ${user.noHp}:`,
+          result.reason || "Unknown error",
+        );
+        results.push({
+          status: "rejected",
+          value: result,
+          user: user.noHp,
+        });
+      } else {
+        console.log(`✓ WA Update terkirim → ${user.noHp}`);
+        results.push({
+          status: "fulfilled",
+          value: result,
+          user: user.noHp,
+        });
+      }
+    } catch (error) {
+      console.error(`✗ WA Update error → ${user.noHp}:`, error.message);
+      results.push({
+        status: "rejected",
+        reason: error,
+        user: user.noHp,
+      });
+    }
+  }
+
+  return results;
+};
+
 export const sendMeetingRescheduleWhatsApp = async ({
   users,
   meeting,
@@ -296,9 +393,11 @@ export const sendMeetingRescheduleWhatsApp = async ({
         ? `🔗 *Link Meeting*\n${meeting.meetingLink}`
         : null;
 
-      const bodyText = user.isParticipant
-        ? `Jadwal meeting berikut telah diubah oleh *${rescheduler?.nama || rescheduler?.username || "Admin"}*.`
-        : `Pemberitahuan: Jadwal meeting yang terkait dengan departemen Anda berikut telah diubah oleh *${rescheduler?.nama || rescheduler?.username || "Admin"}*.`;
+      const bodyText = user.isOrganizer
+        ? `Jadwal meeting yang Anda selenggarakan berikut telah diubah oleh *${rescheduler?.nama || rescheduler?.username || "Admin"}*.`
+        : user.isParticipant
+          ? `Jadwal meeting berikut telah diubah oleh *${rescheduler?.nama || rescheduler?.username || "Admin"}*.`
+          : `Pemberitahuan: Jadwal meeting yang terkait dengan departemen Anda berikut telah diubah oleh *${rescheduler?.nama || rescheduler?.username || "Admin"}*.`;
 
       const message = [
         "🔄 *Jadwal Meeting Diubah - Planify*",

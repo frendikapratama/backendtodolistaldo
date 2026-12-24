@@ -268,6 +268,7 @@ const buildPlainText = ({
   room,
   organizer,
   isParticipant,
+  isOrganizer = false,
   isReminder = false,
   reminderText,
   participantNames = [],
@@ -277,9 +278,10 @@ const buildPlainText = ({
     ? [``, `Link Meeting: ${meeting.meetingLink}`, ``]
     : [];
 
-  const snackText = !isParticipant
-    ? fmtSnackRequest(meeting.snackRequest)
-    : null;
+  const snackText =
+    !isParticipant || isOrganizer
+      ? fmtSnackRequest(meeting.snackRequest)
+      : null;
 
   return [
     isReminder
@@ -287,9 +289,11 @@ const buildPlainText = ({
       : `Undangan Meeting: ${meeting.title}`,
     "",
     `Halo ${nama},`,
-    isParticipant
-      ? `${organizer.nama || organizer.username} telah mengundang Anda ke sebuah meeting.`
-      : `Pemberitahuan: ${organizer.nama || organizer.username} telah menjadwalkan meeting yang membutuhkan perhatian departemen Anda.`,
+    isOrganizer
+      ? "Anda telah menjadwalkan meeting berikut."
+      : isParticipant
+        ? `${organizer.nama || organizer.username} telah mengundang Anda ke sebuah meeting.`
+        : `Pemberitahuan: ${organizer.nama || organizer.username} telah menjadwalkan meeting yang membutuhkan perhatian departemen Anda.`,
     "",
     isReminder && reminderText ? reminderText : null,
     "",
@@ -321,6 +325,7 @@ const buildHTML = ({
   totalParticipants,
   participantEmail,
   isParticipant,
+  isOrganizer = false,
   isReminder = false,
   reminderText,
   participantNames = [],
@@ -341,9 +346,10 @@ const buildHTML = ({
   `
     : "";
 
-  const snackText = !isParticipant
-    ? fmtSnackRequest(meeting.snackRequest)
-    : null;
+  const snackText =
+    !isParticipant || isOrganizer
+      ? fmtSnackRequest(meeting.snackRequest)
+      : null;
   const snackHTML = snackText
     ? `
     <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
@@ -373,7 +379,7 @@ const buildHTML = ({
         <td style="padding:0 0 32px 0;">
           <p style="margin:0 0 6px 0;color:#4F46E5;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;font-weight:700;">Planify</p>
           <h1 style="margin:0 0 6px 0;color:#0F172A;font-size:26px;font-weight:700;letter-spacing:-0.5px;line-height:1.2;">Undangan Meeting</h1>
-          <p style="margin:0;color:#475569;font-size:15px;">${isParticipant ? "Anda telah diundang sebagai partisipan" : "Pemberitahuan untuk departemen Anda"}</p>
+          <p style="margin:0;color:#475569;font-size:15px;">${isOrganizer ? "Detail meeting yang Anda selenggarakan" : isParticipant ? "Anda telah diundang sebagai partisipan" : "Pemberitahuan untuk departemen Anda"}</p>
         </td>
       </tr>
 
@@ -382,8 +388,7 @@ const buildHTML = ({
 
           <p style="margin:0 0 6px 0;font-size:15px;color:#0F172A;">Halo, <strong style="color:#0F172A;">${nama}</strong></p>
           <p style="margin:0 0 16px 0;font-size:15px;color:#475569;line-height:1.6;">
-            <strong style="color:#4F46E5;">${organizer.nama || organizer.username}</strong>
-            ${isParticipant ? "telah menjadwalkan meeting dan Anda diundang untuk berpartisipasi." : "telah menjadwalkan meeting yang membutuhkan perhatian departemen Anda."}
+            ${isOrganizer ? "Anda telah menjadwalkan meeting ini." : `<strong style="color:#4F46E5;">${organizer.nama || organizer.username}</strong> ${isParticipant ? "telah menjadwalkan meeting dan Anda diundang untuk berpartisipasi." : "telah menjadwalkan meeting yang membutuhkan perhatian departemen Anda."}`}
           </p>
 
           ${isReminder && reminderText ? `<div style="margin:0 0 24px 0;padding:14px 16px;border-left:4px solid #F59E0B;background:#FFFBEB;border-radius:8px;"><p style="margin:0;font-size:14px;color:#92400E;line-height:1.6;"><strong>Pengingat:</strong> ${reminderText}</p></div>` : ""}
@@ -498,7 +503,7 @@ export const sendMeetingInvitation = async ({
   const safeTitle = meeting.title.replace(/\s+/g, "-").replace(/[^\w-]/g, "");
 
   const results = await Promise.allSettled(
-    participants.map(({ email, nama, isParticipant }) => {
+    participants.map(({ email, nama, isParticipant, isOrganizer }) => {
       const icsContent = generateICS({
         title: meeting.title,
         description: meeting.description,
@@ -520,6 +525,7 @@ export const sendMeetingInvitation = async ({
         totalParticipants,
         participantEmail: email,
         isParticipant,
+        isOrganizer,
         isReminder,
         reminderText,
         participantNames,
@@ -542,6 +548,7 @@ export const sendMeetingInvitation = async ({
           room,
           organizer,
           isParticipant,
+          isOrganizer,
           isReminder,
           reminderText,
           participantNames,
@@ -576,7 +583,7 @@ export const sendMeetingCancellationEmail = async ({
 }) => {
   const participantNames = getParticipantNames(users);
   const results = await Promise.allSettled(
-    users.map(({ email, nama, username, isParticipant }) => {
+    users.map(({ email, nama, username, isParticipant, isOrganizer }) => {
       const recipientName = nama || username;
       const htmlContent = `
 <!DOCTYPE html>
@@ -598,7 +605,7 @@ export const sendMeetingCancellationEmail = async ({
           <td style="padding:0 0 32px 0;">
             <p style="margin:0 0 6px 0;font-size:15px;color:#0F172A;">Halo, <strong style="color:#0F172A;">${recipientName}</strong></p>
             <p style="margin:0 0 16px 0;font-size:15px;color:#475569;line-height:1.6;">
-              ${isParticipant ? `Meeting <strong style="color:#0F172A;">${meeting.title}</strong> telah dibatalkan oleh <strong style="color:#4F46E5;">${canceller?.nama || canceller?.username || "Admin"}</strong>.` : `Pemberitahuan: Meeting <strong style="color:#0F172A;">${meeting.title}</strong> yang membutuhkan dukungan departemen Anda telah dibatalkan oleh <strong style="color:#4F46E5;">${canceller?.nama || canceller?.username || "Admin"}</strong>.`}
+              ${isOrganizer ? `Meeting <strong style="color:#0F172A;">${meeting.title}</strong> yang Anda selenggarakan telah dibatalkan oleh <strong style="color:#4F46E5;">${canceller?.nama || canceller?.username || "Admin"}</strong>.` : isParticipant ? `Meeting <strong style="color:#0F172A;">${meeting.title}</strong> telah dibatalkan oleh <strong style="color:#4F46E5;">${canceller?.nama || canceller?.username || "Admin"}</strong>.` : `Pemberitahuan: Meeting <strong style="color:#0F172A;">${meeting.title}</strong> yang membutuhkan dukungan departemen Anda telah dibatalkan oleh <strong style="color:#4F46E5;">${canceller?.nama || canceller?.username || "Admin"}</strong>.`}
             </p>
             <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:12px;">
               <tr>
@@ -662,7 +669,7 @@ export const sendMeetingRescheduleEmail = async ({
   const participantNames = getParticipantNames(users);
 
   const results = await Promise.allSettled(
-    users.map(({ email, nama, username, isParticipant }) => {
+    users.map(({ email, nama, username, isParticipant, isOrganizer }) => {
       const recipientName = nama || username;
       const organizer = meeting.organizerId || {};
 
@@ -700,9 +707,10 @@ export const sendMeetingRescheduleEmail = async ({
       `
         : "";
 
-      const snackText = !isParticipant
-        ? fmtSnackRequest(meeting.snackRequest)
-        : null;
+      const snackText =
+        !isParticipant || isOrganizer
+          ? fmtSnackRequest(meeting.snackRequest)
+          : null;
       const snackHTML = snackText
         ? `
         <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
@@ -736,7 +744,7 @@ export const sendMeetingRescheduleEmail = async ({
           <td style="padding:0 0 32px 0;">
             <p style="margin:0 0 6px 0;font-size:15px;color:#0F172A;">Halo, <strong style="color:#0F172A;">${recipientName}</strong></p>
             <p style="margin:0 0 16px 0;font-size:15px;color:#475569;line-height:1.6;">
-              ${isParticipant ? `Jadwal meeting <strong style="color:#0F172A;">${meeting.title}</strong> telah diubah oleh <strong style="color:#4F46E5;">${rescheduler?.nama || rescheduler?.username || "Admin"}</strong>.` : `Pemberitahuan: Jadwal meeting <strong style="color:#0F172A;">${meeting.title}</strong> yang terkait dengan departemen Anda telah diubah oleh <strong style="color:#4F46E5;">${rescheduler?.nama || rescheduler?.username || "Admin"}</strong>.`}
+              ${isOrganizer ? `Jadwal meeting <strong style="color:#0F172A;">${meeting.title}</strong> yang Anda selenggarakan telah diubah oleh <strong style="color:#4F46E5;">${rescheduler?.nama || rescheduler?.username || "Admin"}</strong>.` : isParticipant ? `Jadwal meeting <strong style="color:#0F172A;">${meeting.title}</strong> telah diubah oleh <strong style="color:#4F46E5;">${rescheduler?.nama || rescheduler?.username || "Admin"}</strong>.` : `Pemberitahuan: Jadwal meeting <strong style="color:#0F172A;">${meeting.title}</strong> yang terkait dengan departemen Anda telah diubah oleh <strong style="color:#4F46E5;">${rescheduler?.nama || rescheduler?.username || "Admin"}</strong>.`}
             </p>
             
             <h2 style="margin:0 0 6px 0;font-size:16px;font-weight:700;color:#0F172A;">Jadwal Baru</h2>

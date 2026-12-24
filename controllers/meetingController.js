@@ -17,6 +17,7 @@ import {
   sendMeetingWhatsAppNotification,
   sendMeetingCancellationWhatsApp,
   sendMeetingRescheduleWhatsApp,
+  sendMeetingUpdatedWhatsApp,
 } from "../helpers/meetingWhatsAppService.js";
 import { sendPushNotification } from "../utils/expoPushUtils.js";
 import { notifyUser } from "../helpers/notificationBookingMeetingHelper.js";
@@ -25,6 +26,42 @@ const meetingUploadsDir = path.join(
   "uploads",
   "meeting-results",
 );
+
+const addOrganizerRecipient = (notifyUsers, organizer) => {
+  if (!organizer) return notifyUsers;
+
+  const organizerId = organizer._id ? String(organizer._id) : null;
+  const organizerEmail = (organizer.email || "").toLowerCase();
+
+  const isSameUser = (u) => {
+    const uid = u._id ? String(u._id) : null;
+    const email = (u.email || "").toLowerCase();
+    return (
+      (organizerId && uid === organizerId) ||
+      (organizerEmail && email === organizerEmail)
+    );
+  };
+
+  if (notifyUsers.some(isSameUser)) {
+    return notifyUsers.map((u) =>
+      isSameUser(u) ? { ...u, isOrganizer: true } : u,
+    );
+  }
+
+  return [
+    ...notifyUsers,
+    {
+      _id: organizer._id,
+      nama: organizer.nama,
+      username: organizer.username,
+      email: organizer.email,
+      noHp: organizer.noHp,
+      isExternal: false,
+      isParticipant: false,
+      isOrganizer: true,
+    },
+  ];
+};
 
 export const checkAvailability = async (req, res) => {
   try {
@@ -149,13 +186,19 @@ export const createMeeting = async (req, res) => {
 
     const populatedMeeting = await Meeting.findById(meeting._id)
       .populate("roomId", "nama lokasi")
-      .populate("organizerId", "username email")
+      .populate("organizerId", "nama username email noHp")
       .lean();
 
-    const invitedUsers = await User.find(
+    const invitedUsersRaw = await User.find(
       { _id: { $in: participantIds } },
       "nama username email noHp",
     ).lean();
+    const invitedUsersById = new Map(
+      invitedUsersRaw.map((u) => [String(u._id), u]),
+    );
+    const invitedUsers = participantIds
+      .map((id) => invitedUsersById.get(String(id)))
+      .filter(Boolean);
 
     const externalInvited = (externalParticipants || [])
       .filter((p) => p.email)
@@ -179,14 +222,17 @@ export const createMeeting = async (req, res) => {
       .select("nama username email noHp")
       .lean();
 
-    const allNotifyUsers = [
-      ...invitedUsers.map((u) => ({ ...u, isParticipant: true })),
-      ...externalInvited.map((u) => ({ ...u, isParticipant: true })),
-      ...ItUsers.map((u) => ({ ...u, isParticipant: false })),
-    ];
-
     const organizer = populatedMeeting.organizerId;
     const room = populatedMeeting.roomId;
+
+    const allNotifyUsers = addOrganizerRecipient(
+      [
+        ...invitedUsers.map((u) => ({ ...u, isParticipant: true })),
+        ...externalInvited.map((u) => ({ ...u, isParticipant: true })),
+        ...ItUsers.map((u) => ({ ...u, isParticipant: false })),
+      ],
+      organizer,
+    );
 
     const io = req.app.get("io");
 
@@ -202,6 +248,7 @@ export const createMeeting = async (req, res) => {
             email: u.email,
             nama: u.nama || u.username,
             isParticipant: u.isParticipant,
+            isOrganizer: u.isOrganizer,
           })),
           organizer,
           meeting: populatedMeeting,
@@ -214,6 +261,7 @@ export const createMeeting = async (req, res) => {
             nama: u.nama || u.username,
             email: u.email,
             isParticipant: u.isParticipant,
+            isOrganizer: u.isOrganizer,
           })),
           organizer,
           meeting: populatedMeeting,
@@ -233,7 +281,9 @@ export const createMeeting = async (req, res) => {
             return notifyUser(
               u._id,
               `[Meeting Invitation] ${populatedMeeting.title}`,
-              u.isParticipant
+              u.isOrganizer
+                ? `You have scheduled the meeting "${populatedMeeting.title}".`
+                : u.isParticipant
                 ? `${organizer.nama || organizer.username} has invited you to a meeting.`
                 : `Notice: ${organizer.nama || organizer.username} has scheduled a meeting that requires your department's attention.`,
               { type: "meeting_invitation", meetingId: populatedMeeting._id },
@@ -354,7 +404,9 @@ export const getMeetingParticipants = async (req, res) => {
     const { id } = req.params;
     const participants = await MeetingParticipant.find({
       meetingId: id,
-    }).populate("userId", "nama username email photo");
+    })
+      .populate("userId", "nama username email photo")
+      .sort({ isExternal: 1, _id: 1 });
     res.status(200).json({ success: true, data: participants });
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -425,6 +477,14 @@ export const updateMeeting = async (req, res) => {
 
     await meeting.save();
 
+    // Ambil peserta lama sebelum sync, untuk keperluan notifikasi
+    const oldParticipantsData = await MeetingParticipant.find({
+      meetingId: id,
+    })
+      .populate("userId", "nama username email noHp")
+      .sort({ isExternal: 1, _id: 1 })
+      .lean();
+
     if (participantIds !== undefined || externalParticipants !== undefined) {
       await syncParticipants(meeting._id, participantIds, externalParticipants);
     }
@@ -458,29 +518,97 @@ export const updateMeeting = async (req, res) => {
       },
     });
 
-    // Push Notification
+    // Notifikasi ke peserta lama dan baru
     setImmediate(async () => {
       try {
-        const participantsData = await MeetingParticipant.find({
-          meetingId: id,
-        });
-        const notifyUserIds = participantsData
-          .filter((p) => !p.isExternal && p.userId)
-          .map((p) => p.userId);
+        const io = req.app.get("io");
 
-        await Promise.all(
-          notifyUserIds.map((userId) => {
-            return notifyUser(
-              userId,
-              `[Meeting Updated] ${title}`,
-              `Details for meeting "${title}" have been updated.`,
-              { type: "meeting_updated", meetingId: id },
-              req.app.get("io"),
-            );
-          }),
+        const [newParticipantsData, populatedMeeting] = await Promise.all([
+          MeetingParticipant.find({ meetingId: id })
+            .populate("userId", "nama username email noHp")
+            .sort({ isExternal: 1, _id: 1 })
+            .lean(),
+          Meeting.findById(id)
+            .populate("roomId", "nama lokasi")
+            .populate("organizerId", "nama username email noHp")
+            .lean(),
+        ]);
+
+        const mapParticipant = (p) => {
+          if (p.isExternal) {
+            return {
+              _id: p._id,
+              nama: p.externalName,
+              username: p.externalName,
+              email: p.externalEmail,
+              noHp: p.externalNoHp,
+              isExternal: true,
+              isParticipant: true,
+            };
+          }
+          if (!p.userId) return null;
+          return {
+            _id: p.userId._id,
+            nama: p.userId.nama,
+            username: p.userId.username,
+            email: p.userId.email,
+            noHp: p.userId.noHp,
+            isExternal: false,
+            isParticipant: true,
+          };
+        };
+
+        const userMap = new Map();
+        [...oldParticipantsData, ...newParticipantsData].forEach((p) => {
+          const mapped = mapParticipant(p);
+          if (!mapped) return;
+          const key =
+            (
+              mapped.email ||
+              mapped.noHp ||
+              String(mapped._id)
+            ).toLowerCase?.() ?? String(mapped._id);
+          userMap.set(key, mapped);
+        });
+        const notifyUsers = addOrganizerRecipient(
+          [
+            ...Array.from(userMap.values()).filter((u) => !u.isExternal),
+            ...Array.from(userMap.values()).filter((u) => u.isExternal),
+          ],
+          populatedMeeting?.organizerId,
         );
+
+        if (notifyUsers.length > 0) {
+          const organizer = populatedMeeting?.organizerId || {};
+          const room = populatedMeeting?.roomId || null;
+
+          sendMeetingUpdatedWhatsApp({
+            users: notifyUsers,
+            meeting: populatedMeeting || meeting,
+            room,
+            organizer,
+          }).catch((err) =>
+            console.error("WhatsApp update error in updateMeeting:", err),
+          );
+
+          const pushUserIds = notifyUsers
+            .filter((u) => !u.isExternal && u._id)
+            .map((u) => u._id);
+
+          await Promise.all(
+            pushUserIds.map((userId) =>
+              notifyUser(
+                userId,
+                `[Meeting Updated] ${title}`,
+                `Details for meeting "${title}" have been updated.`,
+                { type: "meeting_updated", meetingId: id },
+                io,
+              ),
+            ),
+          );
+        }
       } catch (err) {
-        console.error("Push notification error in updateMeeting:", err);
+        console.error("Notification error in updateMeeting:", err);
       }
     });
 
@@ -559,15 +687,18 @@ export const rescheduleMeeting = async (req, res) => {
 
     const populatedMeeting = await Meeting.findById(meeting._id)
       .populate("roomId", "nama lokasi")
-      .populate("organizerId", "nama username email")
+      .populate("organizerId", "nama username email noHp")
       .lean();
 
     const rescheduler = await User.findById(changedBy).select(
       "nama username email",
     );
 
-    const participantsData = await MeetingParticipant.find({ meetingId: id })
+    const participantsData = await MeetingParticipant.find({
+      meetingId: id,
+    })
       .populate("userId", "nama username email noHp")
+      .sort({ isExternal: 1, _id: 1 })
       .lean();
 
     const participantUsers = participantsData
@@ -597,11 +728,14 @@ export const rescheduleMeeting = async (req, res) => {
       .select("nama username email noHp")
       .lean();
 
-    const allNotifyUsers = [
-      ...participantUsers.map((u) => ({ ...u, isParticipant: true })),
-      ...externalParticipantUsers.map((u) => ({ ...u, isParticipant: true })),
-      ...ItUsers.map((u) => ({ ...u, isParticipant: false })),
-    ];
+    const allNotifyUsers = addOrganizerRecipient(
+      [
+        ...participantUsers.map((u) => ({ ...u, isParticipant: true })),
+        ...externalParticipantUsers.map((u) => ({ ...u, isParticipant: true })),
+        ...ItUsers.map((u) => ({ ...u, isParticipant: false })),
+      ],
+      populatedMeeting?.organizerId,
+    );
 
     if (allNotifyUsers.length > 0) {
       sendMeetingRescheduleEmail({
@@ -627,7 +761,7 @@ export const rescheduleMeeting = async (req, res) => {
             return notifyUser(
               u._id,
               `[Meeting Rescheduled] ${populatedMeeting.title}`,
-              u.isParticipant
+              u.isOrganizer || u.isParticipant
                 ? `The meeting ${populatedMeeting.title} has been rescheduled by ${rescheduler?.nama || rescheduler?.username || "Admin"}.`
                 : `Notice: The meeting ${populatedMeeting.title} related to your department has been rescheduled by ${rescheduler?.nama || rescheduler?.username || "Admin"}.`,
               { type: "meeting_rescheduled", meetingId: id },
@@ -686,12 +820,16 @@ export const cancelMeeting = async (req, res) => {
     const canceller = await User.findById(cancelledBy).select(
       "nama username email",
     );
+    const organizer = await User.findById(meeting.organizerId)
+      .select("nama username email noHp")
+      .lean();
 
     // Ambil seluruh participant meeting
     const participantsData = await MeetingParticipant.find({
       meetingId: id,
     })
       .populate("userId", "nama username email noHp")
+      .sort({ isExternal: 1, _id: 1 })
       .lean();
 
     const participantUsers = participantsData
@@ -724,11 +862,14 @@ export const cancelMeeting = async (req, res) => {
       .lean();
 
     // Gabungkan dan hilangkan duplikasi
-    const notifyUsers = [
-      ...participantUsers.map((u) => ({ ...u, isParticipant: true })),
-      ...externalParticipantUsers.map((u) => ({ ...u, isParticipant: true })),
-      ...ItUsers.map((u) => ({ ...u, isParticipant: false })),
-    ];
+    const notifyUsers = addOrganizerRecipient(
+      [
+        ...participantUsers.map((u) => ({ ...u, isParticipant: true })),
+        ...externalParticipantUsers.map((u) => ({ ...u, isParticipant: true })),
+        ...ItUsers.map((u) => ({ ...u, isParticipant: false })),
+      ],
+      organizer,
+    );
 
     if (notifyUsers.length > 0) {
       sendMeetingCancellationEmail({
@@ -752,7 +893,7 @@ export const cancelMeeting = async (req, res) => {
             return notifyUser(
               u._id,
               `[Meeting Cancelled] ${meeting.title}`,
-              u.isParticipant
+              u.isOrganizer || u.isParticipant
                 ? `The meeting ${meeting.title} has been cancelled by ${canceller?.nama || canceller?.username || "Admin"}.`
                 : `Notice: The meeting ${meeting.title} that requires your department's support has been cancelled by ${canceller?.nama || canceller?.username || "Admin"}.`,
               { type: "meeting_cancelled", meetingId: id },
@@ -892,6 +1033,7 @@ export const getMeetingDetail = async (req, res) => {
 
     const participants = await MeetingParticipant.find({ meetingId: id })
       .populate("userId", "username email photo")
+      .sort({ isExternal: 1, _id: 1 })
       .lean();
 
     const participantsWithStatus = participants.map((p) => {
